@@ -10,6 +10,8 @@ permissions:
 
 jobs:
   unittest:
+    # A branch in this repo is already tested by its push; only a fork's pull request needs its own run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
