@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -35,6 +36,7 @@ OPEN_MINUTE = 9 * 60 + 30  # a pre-market post is measured from the previous clo
 RANGE_DAYS = {"5d": 7, "60d": 90, "1y": 366}  # calendar days back that cover Yahoo's trading-day ranges
 YAHOO_5M_DAYS = 55  # Yahoo keeps ~60 days of 5-minute bars; older dates come from LSE
 HISTORY_LOOKBACK_DAYS = 10  # calendar days fetched before an old date
+_refusal_lock = threading.Lock()
 last_source = {"name": "yahoo", "error": None}
 
 
@@ -82,7 +84,9 @@ def _fetch(symbol: str, rng: str, interval: str, prepost: bool = False) -> dict:
                 time.sleep(5)
                 continue
             if e.code in netguard.PUSHBACK_CODES:
-                netguard.pushed_back(e.code)
+                with _refusal_lock:   # several reads refused at the same moment are one refusal: back off once
+                    if not netguard.status()["cooling"]:
+                        netguard.pushed_back(e.code)
             raise BarsError("Yahoo answered %s for %s" % (e.code, symbol))
         except (urllib.error.URLError, TimeoutError, ValueError) as e:
             raise BarsError("could not read %s from Yahoo: %s" % (symbol, e))

@@ -8,7 +8,7 @@ import datetime as dt
 import logging
 import threading
 import time
-from typing import Optional
+from typing import Callable, Optional
 
 from tracker import bars, clock, entryctx, events, freshness, health, held, indicators, insights, optchain, regime, secure, tradepath
 from tracker.skills import TRADER, read_json
@@ -22,6 +22,8 @@ HELD_MARK_TTL_S = 30
 _lock = threading.Lock()
 _context: dict = {}     # symbol -> (read at, context)
 _marks: dict = {}       # contract -> (read at, mark)
+FETCH_WORKERS = 4       # price reads side by side, as on the signal board
+_fetch_slots = threading.BoundedSemaphore(FETCH_WORKERS)   # shared, so two pages at once still make at most 4 reads
 
 
 def _symbols(raw: object) -> list[str]:
@@ -42,6 +44,33 @@ def _cached(store: dict, key: str, ttl: float):
 def _put(store: dict, key: str, value) -> None:
     with _lock:
         store[key] = (time.time(), value)
+
+
+def _side_by_side(read: Callable[[str], object], syms: list[str]) -> dict:
+    """{symbol: read(symbol)}, a few at a time instead of one after another. A surprise error is raised here, as in
+    a plain loop. The threads are daemons, so a slow provider can't hold up quitting the app."""
+    out, errors, line, guard = {}, [], iter(syms), threading.Lock()
+
+    def work() -> None:
+        while not errors:
+            with guard:
+                sym = next(line, None)
+            if sym is None:
+                return
+            try:
+                with _fetch_slots:
+                    out[sym] = read(sym)
+            except Exception as e:  # noqa: BLE001 - passed on to the caller below
+                errors.append(e)
+
+    threads = [threading.Thread(target=work, daemon=True) for _ in range(min(FETCH_WORKERS, len(syms)))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    if errors:
+        raise errors[0]
+    return out
 
 
 def _day_change(sym: str, today: str) -> tuple[Optional[float], list]:
@@ -171,7 +200,9 @@ def brief_page(cfg: dict) -> dict:
     except (OSError, ValueError) as e:
         log.warning("brief: board: %s", e)
         syms = []
-    stocks = [{"symbol": s, "pre": premarket.for_symbol(s, today, now), "yesterday": _yesterday(s, today)} for s in syms]
+    reads = _side_by_side(lambda s: {"symbol": s, "pre": premarket.for_symbol(s, today, now),
+                                     "yesterday": _yesterday(s, today)}, syms)
+    stocks = [reads[s] for s in syms]
     stocks.sort(key=lambda x: -abs((x["pre"] or {}).get("gap_pct") or 0))
     early = now.hour * 60 + now.minute < premarket.PRE_START
     have_pre = sum(1 for x in stocks if x["pre"])
@@ -215,10 +246,11 @@ def sectors_page() -> dict:
     hit = _cached(_context, "~sectors", SECTORS_TTL_S)
     if hit:
         return hit
-    spy = _daily_change("SPY")
+    changes = _side_by_side(_daily_change, ["SPY"] + [sym for sym, _ in SECTORS])
+    spy = changes["SPY"]
     rows = []
     for sym, name in SECTORS:
-        chg = _daily_change(sym)
+        chg = changes[sym]
         if chg is not None:
             rows.append({"symbol": sym, "name": name, "change_pct": chg,
                          "vs_spy": round(chg - spy, 2) if spy is not None else None})

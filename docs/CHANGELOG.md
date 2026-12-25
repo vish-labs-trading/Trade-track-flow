@@ -81,6 +81,11 @@
   every price from $0.01 to $15).
   Information only: it places nothing.
 
+### Morning brief and sector strip load sooner
+- Prices for the brief and the sector strip are read 4 at a time instead of one after another. The prices are as fresh
+  as before; nothing older is shown.
+- Several Yahoo refusals at the same moment count as one, so the pause doesn't grow by more than one step.
+
 ### Last prices after the close
 - Outside market hours the Desk's Signals rows and Watchlist show the last session's close and that day's change
   ("$680.56 close · −0.4%") in quiet grey instead of "–". It is labelled as the close (hover for the day) and never
