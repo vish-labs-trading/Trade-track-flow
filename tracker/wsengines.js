@@ -21,7 +21,8 @@
     const days = e.days ? `${e.days.ahead} ahead · ${e.days.behind} behind · ${e.days.tied} even` + (e.days.no_read ? `<small>${e.days.no_read} with no read</small>` : "") : "–";
     const flat = e.main ? `${e.main.flat} flat · ${e.main.no_read} no read` : "";
     const sixty = e.m60 ? `<small>+60 min: ${e.m60.rate == null ? "–" : e.m60.rate.toFixed(1) + "%"}</small>` : "";
-    return `<tr><th scope="row">${esc(e.label)}<small>${e.sessions} session${e.sessions === 1 ? "" : "s"} · ${esc(e.main_label)} · ${flat}</small></th>` +
+    const have = e.inputs_available ? `<small>Sessions with data: ${Object.keys(e.inputs_available).map((k) => esc(k) + " " + e.inputs_available[k]).join(" · ")}</small>` : "";
+    return `<tr><th scope="row">${esc(e.label)}<small>${e.sessions} session${e.sessions === 1 ? "" : "s"} · ${esc(e.main_label)} · ${flat}</small>${have}</th>` +
       `<td class="eg-r">${rate(e.main)}${sixty}</td>` +
       `<td class="eg-r">${base ? rate(base) : `<span class="eg-na">–</span>`}<small>${esc(e.baseline_label || "none")}</small></td>` +
       `<td>${days}</td>` +

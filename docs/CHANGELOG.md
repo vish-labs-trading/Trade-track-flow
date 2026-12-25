@@ -12,6 +12,44 @@
 - `trader/plays.json` is saved on one line: about a third of the size, and quicker to write every minute. Older
   files still load.
 
+### Lean stops at the real close
+- On a 1:00 PM early close, the lean (and Lean v2 and the scorecard) no longer counts the 1:00–1:05 PM bar as
+  part of the session; before, it only cut bars at 4:00 PM. Saved scorecard days on half days are rebuilt once
+  from the cached bars (kept as they were if the bars are gone).
+- The calendar now knows Thanksgiving 2026 (Nov 26, closed) and the 1:00 PM close the day after (Nov 27), so
+  replays of those days are right too.
+
+### What's happening, in plain words
+- A new Desk card, "What's happening", says what changed today in short sentences, e.g. "SPY lost the flip
+  (723.78) at 10:42 AM: dealers now push moves further." The latest line is big; the rest of today's lines sit
+  below in a fold. Before 9:00 AM it says "Nothing yet today."; after the close it keeps the day's lines.
+- Lines come from fixed sentences filled with facts the app already has: lean changes (and lean v2 when it reads
+  differently), SPY crossing the gamma flip, a touch of the call or put wall, VIX up 10% or more, a Fed / CPI /
+  jobs window opening and closing, the biggest 5-minute window of SPY and QQQ option flow, tech or defensives
+  taking the lead, and the session's phases (open, range set at 10:00, lunch at 12:00, power hour at 3:00, the
+  close, 1:00 PM on an early close). No AI and nothing sent anywhere.
+- Checked every 5 minutes. A line is added only when the facts change (a hash of the fact ids); a "where things
+  stand" line comes when SPY moves another half percent from the open and no other line came in the last 15
+  minutes. Each line keeps the facts it came from, saved per day in trader/state/story/ (the last 60 lines, 10
+  days kept).
+- Rides the Desk's live connection (topic "story", once a minute) and falls back to /api/commentary.
+  A tracker started before this update needs a restart to show the card.
+
+### Lean v2, scored beside the lean
+- A second lean, "Lean v2", starts from the same SPY / QQQ rules (R1–R6) and then checks six things the app
+  already has: option flow on SPY and QQQ over the last 30 minutes, SPY against the gamma flip worked out before
+  the open, VIX up 10% or more today (risk-off), tech (XLK) against defensives (XLP, XLV), the minutes around a
+  Fed, CPI or jobs release (5 before to 15 after; Fed until 2:45 PM), and a bull or bear trap (a new day high
+  that closes back under the opening-range high within two bars, or the mirror for lows).
+- A check that points against the lean lowers it one step (full → half → neither); a release window says sit
+  aside. The checks never turn calls into puts or back and never raise a lean. Each read names the checks that
+  lowered it, e.g. "Calls (half) · VIX risk-off lowered it".
+- It does not replace the lean anywhere. The Desk shows it as one small line under Market regime with its
+  scorecard verdict; hover it for each check's reason. Results scores it as its own engine on the same slots and
+  baseline, and says how many sessions had data for each check (flow files and before-the-open gamma levels only
+  go back a few days; a check without data counts as no change). Saved lean scores are kept as they are; v2 is
+  added beside them.
+
 ### Journal: Download CSV
 - A "Download CSV" button on the Journal saves the trades shown, with your search, kind filter and sort, as a
   spreadsheet file (journal-YYYY-MM-DD.csv): date, time, symbol, contract, side, qty, entry, exit, P&L, % move,

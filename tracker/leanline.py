@@ -28,8 +28,9 @@ def _hm(m: int) -> str:
 
 
 def day_bars(rows: list[dict], day: str) -> list[dict]:
-    """Regular-hours bars of one day (the 16:00 closing print left out)."""
-    return [r for r in rows if r["t"][:10] == day and OPEN_MIN <= bar_min(r) < CLOSE_MIN]
+    """Regular-hours bars of one day, up to that day's close (1:00 PM on an early close; the closing print left out)."""
+    end = min(CLOSE_MIN, _close_min(day))
+    return [r for r in rows if r["t"][:10] == day and OPEN_MIN <= bar_min(r) < end]
 
 
 def sides(rows: list[dict], or_minutes: int, now_min: Optional[int] = None) -> dict:

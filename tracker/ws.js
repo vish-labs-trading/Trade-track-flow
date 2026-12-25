@@ -7,7 +7,7 @@
   const money = (v) => v == null ? "–" : (v < 0 ? "−$" : "$") + Math.abs(v).toFixed(0);
   const signed = (v, d = 2) => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d);
   const THEMES = ["auto", "light", "dark"];
-  const POLL = {today: 60000, live: 5000, held: 15000, lean: 60000, ctx: 60000};
+  const POLL = {today: 60000, live: 5000, held: 15000, lean: 60000, ctx: 60000, story: 60000};
   const store = {
     get(k, d) { try { const v = localStorage.getItem("tt-" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem("tt-" + k, JSON.stringify(v)); } catch (e) { /* private window: fine */ } },
@@ -89,7 +89,19 @@
     const v = c && c.vix;
     out.push(v ? `<span class="pill ${v.tier === "elevated" || v.tier === "volatile" || v.mood === "nervous" || v.mood === "fear" ? "warn" : ""}" title="Under 13 quiet · 13-20 normal · 20-25 elevated · 25+ volatile (Prime pauses at 25+)">VIX ${Number(v.value).toFixed(2)} · ${esc(v.tier || v.mood)}</span>` : `<span class="pill">VIX unavailable</span>`);
     $("regime").innerHTML = out.join("");
+    drawV2(lean);
     $("regAsOf").textContent = state.ctxAt ? "checked " + new Date(state.ctxAt).toLocaleTimeString("en-US", {timeZone: "America/New_York", hour: "numeric", minute: "2-digit"}) + " ET" : "";
+  }
+
+  // Lean v2 (scored on its own; the lean above is unchanged): one small line, only when the tracker sends it.
+  const VERDICT = {collecting: "collecting", helps: "helps", no_better: "no better than the baseline", worse: "worse than the baseline", no_baseline: "no baseline yet"};
+  function drawV2(lean) {
+    const v2 = lean && !lean.error ? lean.v2 : null, n = v2 && v2.now, box = $("leanV2");
+    if (!n) { box.textContent = ""; box.removeAttribute("title"); return; }
+    const verdict = v2.verdict ? VERDICT[v2.verdict] || v2.verdict : "scoring…";
+    box.textContent = "Lean v2: " + n.word + " · scorecard: " + verdict;
+    const ins = v2.inputs || {};
+    box.title = Object.keys(ins).map((k) => k + ": " + ins[k].reason).join("\n");
   }
 
   // ---------------------------------------------------------------- feeds
@@ -128,6 +140,11 @@
     lean(d) { state.lean = d; chart.setLean(state.lean); drawRegime(); },
     ctx(d) { state.ctx = d; if (d) state.ctxAt = Date.now(); drawRegime(); },
   };
+  // "What's happening" only when its script loaded (a tracker started before it existed has no story feed, and
+  // asking its live connection for one would refuse the whole connection).
+  const story = window.WsStory ? WsStory.mount($("storyCard")) : null;
+  if (story) { $("storyCard").hidden = false; apply.story = (d) => story.render(d); }
+  async function loadStory() { if (!story) return; let d; try { d = await getJSON("/api/commentary"); } catch (e) { d = {error: "Tracker not responding."}; } apply.story(d); }
   async function loadToday() { let d; try { d = await getJSON("/api/today"); } catch (e) { d = {error: "Tracker not responding."}; } apply.today(d); }
   async function loadLive() { let d; try { d = await getJSON("/api/live"); } catch (e) { d = {error: "Tracker not responding.", agents: state.live.agents || []}; } apply.live(d); }
   async function loadHeld() { let d = null; try { d = await getJSON("/api/held-options"); } catch (e) { /* keep the last cards */ } apply.held(d); }
@@ -179,7 +196,7 @@
 
   WsCards.wireActions(document.body, () => state, () => { loadHeld(); loadLive(); loadToday(); });
   tick(); setInterval(tick, 1000);
-  loadToday(); loadLive(); loadHeld(); loadLean(); loadCtx();
+  loadToday(); loadLive(); loadHeld(); loadLean(); loadCtx(); loadStory();
   // Live connection first; the timers below only run while it is down.
   let streamState = "connecting";
   const liveNote = document.createElement("span");
@@ -203,4 +220,5 @@
   setInterval(() => polling() && loadHeld(), POLL.held);
   setInterval(() => polling() && loadLean(), POLL.lean);
   setInterval(() => polling() && loadCtx(), POLL.ctx);
+  setInterval(() => polling() && loadStory(), POLL.story);
 })();

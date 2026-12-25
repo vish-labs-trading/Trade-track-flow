@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
-from tracker import (accounts, bars, clock, enginescore, flow, freshness, follows, health, indicators, keylevels, leanline, liveapi, orbdata, recap, tradestats, monitor, netguard, plays,
+from tracker import (accounts, bars, clock, commentary, enginescore, flow, freshness, follows, health, indicators, keylevels, leanline, leanv2, liveapi, orbdata, recap, tradestats, monitor, netguard, plays,
                      playscan, playspage, secure)
 from tracker import deskalerts, events, hub, livestream
 from tracker.skills import APP_ROOT, TRADER, append_jsonl, read_json
@@ -39,7 +39,7 @@ WORKSPACE_HTML = Path(__file__).resolve().parent / "workspace.html"
 HEALTH_HTML = Path(__file__).resolve().parent / "health.html"
 LIVE = None   # the live watcher (set by serve); the Live Desk reads its snapshot
 PAGES = {"/": APP_HTML, "/news": NEWS_HTML, "/flow": FLOW_HTML, "/desk": DESK_HTML, "/health": HEALTH_HTML, "/workspace": WORKSPACE_HTML}
-STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js", "orbchart.js", "wscards.js", "ws.js", "wsutil.js", "wsresults.js", "wsdrawer.js", "wsrecap.js", "wspalette.js", "wsdays.js", "wsalerts.js", "wsbrief.js", "wsadd.js", "wsjournal.js", "wsengines.js", "wscal.js", "wspacks.js")}
+STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js", "orbchart.js", "wscards.js", "ws.js", "wsutil.js", "wsresults.js", "wsdrawer.js", "wsrecap.js", "wspalette.js", "wsdays.js", "wsalerts.js", "wsbrief.js", "wsadd.js", "wsjournal.js", "wsengines.js", "wscal.js", "wspacks.js", "wsstory.js")}
 TRACK = APP_ROOT / "track.py"
 PRACTICE_ROOT = APP_ROOT / "practice"
 SEED_FILES = ("config.json", "tracker.json", "focus.json", "watchlist.json", "universe.txt",
@@ -822,7 +822,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, served(orbdata.page(q.get("symbol") or "SPY", int(r.get("or_minutes") or 30),
                                                            float(r.get("chase_limit_pct") or 1.0))))
             if url.path == "/api/lean":
-                return self._json(200, served(leanline.page(int(rules().get("or_minutes") or 30))))
+                return self._json(200, lean_payload())
+            if url.path == "/api/commentary":
+                return self._json(200, story_payload())
             if url.path == "/api/engine-scores":
                 return self._json(200, served(enginescore.page()))
             if url.path == "/api/levels":
@@ -1022,6 +1024,23 @@ def _today_payload() -> dict:
     return json.loads(out) if out.strip() else {"error": "today unavailable"}
 
 
+def lean_payload() -> dict:
+    """/api/lean: today's lean, with lean v2 beside it as "v2" (None when it can't be worked out; the lean itself
+    is never held up or changed by it)."""
+    out = served(leanline.page(int(rules().get("or_minutes") or 30)))
+    try:
+        v2 = leanv2.live(out, TRADER, verdict=enginescore.cached_verdict("lean_v2"))
+    except Exception as e:  # noqa: BLE001 - v2 is a side line; the lean must still answer
+        log.warning("lean v2: %r", e)
+        v2 = None
+    return {**out, "v2": v2}
+
+
+def story_payload() -> dict:
+    """/api/commentary and the hub's story topic: today's plain-word timeline, brought up to now."""
+    return commentary.page(or_minutes=int(rules().get("or_minutes") or 30))
+
+
 def hub_producers() -> dict:
     """The Desk's feeds at the same pace the page used to poll them; each is the exact payload of its endpoint."""
     return {
@@ -1029,7 +1048,8 @@ def hub_producers() -> dict:
                                                           "yahoo": netguard.status()}),
         "held": (15, lambda: liveapi.held_page(rules())),
         "today": (60, _today_payload),
-        "lean": (60, lambda: served(leanline.page(int(rules().get("or_minutes") or 30)))),
+        "lean": (60, lean_payload),
+        "story": (60, story_payload),
         "ctx": (60, lambda: liveapi.context({"symbols": "SPY"})[1]),
     }
 

@@ -4,6 +4,9 @@ Engines scored
 - lean_or30 / lean_or15: the index lean (rules R1-R6) with a 30- or 15-minute opening range, replayed from SPY's
   and QQQ's 5-minute bars, so it has history from the first run (Yahoo keeps about 60 days; finished days are
   saved in trader/engines/<day>.json and kept after that).
+- lean_v2: the 30-minute lean lowered (never flipped) by leanv2's checks, scored on the same slots and baseline.
+  Added to saved days without touching their v1 reads (its own V2_VERSION); a check with no data that day counts
+  0, and the report says how many sessions had each check.
 - gamma_regime: the 9:00 key-levels regime per index. Positive says today's range will be smaller than the
   average of the 5 sessions before; negative says larger.
 - room_tight / stretched: recorded when an options card shows the tag (one per symbol, tag and 30-minute slot).
@@ -33,11 +36,12 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import threading
 import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from tracker import bars, clock, freshness, keylevels, playedge, skills, tape
+from tracker import bars, clock, events, freshness, keylevels, leanv2, playedge, skills, tape
 from tracker.leanline import day_bars, sides
 from tracker.signals import BAR_MIN, CLOSE_MIN, OPEN_MIN, bar_min
 from tracker.tradectx import lean_from_sides
@@ -60,6 +64,8 @@ LABELS = {
     "lean_or30": ("Index lean (30-min range)", "Side of the first 30 minutes"),
     "lean_or15": ("Index lean (15-min range)", "Side of the first 30 minutes"),
     "lean_cooldown": ("Index lean, no straight reversals (30-min range)", "Side of the first 30 minutes"),
+    "lean_v2": ("Lean v2: the lean lowered by flow, gamma, VIX, sectors, macro and traps (30-min range)",
+                "Side of the first 30 minutes"),
     "gamma_regime": ("Gamma regime (range size)", "Yesterday's range"),
     "room_tight": ("ROOM TIGHT (stalls before the wall)", None),
     "stretched": ("STRETCHED (moves back toward yesterday's close)", None),
@@ -144,6 +150,27 @@ def _cooldown_reads(a: list[dict], b: list[dict], closes: list) -> list[dict]:
     leans = dict(zip(minutes, tape.cooled([lean_from_sides(sa[m][1], sb[m][1]) for m in minutes])))
     return [_scored(leans[m]["lean"] or "neither", closes, m, {"rule_id": leans[m]["rule_id"]}) if m in leans
             else _scored("neither", closes, m, {}) for m in SLOTS]
+
+
+def lean_v2_day(spy: list[dict], qqq: list[dict], day: str, rows: Callable[[str], list[dict]],
+                root: Path, evs: Optional[list] = None) -> tuple[Optional[dict], bool]:
+    """Lean v2 (leanv2) at each slot with the 30-minute range, scored like the lean, plus which of its checks had
+    data that day. Returns (part to merge into the day, final?); (None, False) when SPY or QQQ has no bars."""
+    data = leanv2.day_data(day, spy, qqq, rows, root, 30, evs)
+    a, b = data["spy"], data["qqq"]
+    if not a or not b:
+        return None, False
+    closes = [closes_at(a), closes_at(b)]
+    sa, sb = sides(a, 30), sides(b, 30)
+    reads = []
+    for m in SLOTS:
+        if m in sa and m in sb:
+            r = leanv2.combine(lean_from_sides(sa[m][1], sb[m][1]), leanv2.inputs_at(data, m))
+            reads.append(_scored(r["lean"] or "neither", closes, m, {"weight": r["weight"], "rule_id": r["rule_id"],
+                                                                      "lowered_by": r["lowered_by"]}))
+        else:
+            reads.append(_scored("neither", closes, m, {}))
+    return {"lean_v2": reads, "v2_inputs": leanv2.available(data), "v2_version": leanv2.V2_VERSION}, not data["errors"]
 
 
 def tally(reads: list[dict], key: str) -> dict:
@@ -383,14 +410,34 @@ def lean_history(now: dt.datetime, load: Callable = bars.intraday, days: Optiona
         if (sym, asked) not in memo:
             memo[(sym, asked)] = load(sym, asked)
         return memo[(sym, asked)]
+    def with_v2(res: dict, day: str) -> tuple[dict, bool]:
+        """Adds lean v2 when it is missing or from older checks (v1 reads are left as they are). True if added
+        and final, so the day file is saved again."""
+        if res.get("v2_version") == leanv2.V2_VERSION:
+            return res, False
+        try:
+            part, final = lean_v2_day(rows("SPY", day), rows("QQQ", day), day, lambda s: rows(s, day),
+                                      store_dir().parent)
+        except bars.BarsError as e:
+            log.warning("engines: lean v2 for %s: %s", day, e)
+            return res, False
+        return ({**res, **part}, final) if part else (res, False)
     out = {}
     for day in days if days is not None else _available_days(now, load):
         path = store_dir() / ("%s.json" % day)
+        save = day < today or finished
+        half = events.close_time(day) != "16:00"   # saved before the lean stopped at 1:00 PM: rebuilt once
+        keep = None
         if path.exists():
             try:
                 saved = json.loads(path.read_text())
-                if saved.get("rules_version") == RULES_VERSION:
+                if saved.get("rules_version") == RULES_VERSION and half and not saved.get("early_cut"):
+                    keep = saved
+                elif saved.get("rules_version") == RULES_VERSION:
+                    saved, again = with_v2(saved, day)
                     out[day] = saved
+                    if again and save:
+                        path.write_text(json.dumps(saved))
                     continue
             except (OSError, ValueError, AttributeError) as e:
                 log.warning("engines: rebuilding %s: %s", path.name, e)
@@ -398,12 +445,20 @@ def lean_history(now: dt.datetime, load: Callable = bars.intraday, days: Optiona
             res = lean_day(rows("SPY", day), rows("QQQ", day), day)
         except bars.BarsError as e:
             log.warning("engines: no bars for %s: %s", day, e)
+            if keep is not None:
+                out[day] = keep                        # can't rebuild the half day: keep what was saved
             continue
         if not any(r["claim"] != "neither" or r["m30"] for r in res["open30"]):
+            if keep is not None:
+                out[day] = keep
             continue                                   # no bars for this day
-        res = {**res, "rules_version": RULES_VERSION}
+        if half:
+            res = {**res, "early_cut": True}
+        res, final = with_v2({**res, "rules_version": RULES_VERSION}, day)
+        if not final:
+            res = {k: v for k, v in res.items() if k != "v2_version"}   # worked out again next time
         out[day] = res
-        if day < today or finished:
+        if save:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(res))
     return out
@@ -415,6 +470,7 @@ def matched(reads: list[dict], base: list[dict], key: str) -> list[dict]:
 
 
 def _lean_engine(name: str, days: dict) -> dict:
+    days = {k: d for k, d in days.items() if name in d}     # lean v2 is missing on days it couldn't be worked out
     reads, base30, base60, every = [], [], [], []
     ahead = behind = tied = no_read = 0
     for d in days.values():
@@ -443,6 +499,19 @@ def _lean_engine(name: str, days: dict) -> dict:
             "verdict": verdict(m30, b30, sessions)}
 
 
+def _v2_engine(days: dict) -> dict:
+    """lean_v2 scored like the lean, with how many sessions each of its checks had data."""
+    out = _lean_engine("lean_v2", days)
+    have = [d.get("v2_inputs") or {} for d in days.values() if "lean_v2" in d]
+    lowered: dict = {}
+    for d in days.values():
+        for r in d.get("lean_v2", []):
+            for n in r.get("lowered_by") or []:
+                lowered[n] = lowered.get(n, 0) + 1
+    return {**out, "inputs_available": {n: sum(1 for h in have if h.get(n)) for n in leanv2.INPUTS},
+            "lowered": lowered}
+
+
 def _simple_engine(name: str, reads: list[dict], base: Optional[list[dict]], horizon: str) -> dict:
     main = tally(reads, "result")
     b = tally(base, "result") if base is not None else None
@@ -455,6 +524,7 @@ def _simple_engine(name: str, reads: list[dict], base: Optional[list[dict]], hor
 def report(days: dict, gamma: list[dict], records: list[dict]) -> dict:
     gamma_base = [{"claim": g["base_claim"], "result": g["base_result"], "day": g["day"]} for g in gamma]
     engines = [_lean_engine("lean_or30", days), _lean_engine("lean_or15", days), _lean_engine("lean_cooldown", days),
+               _v2_engine(days),
                _simple_engine("gamma_regime", gamma, gamma_base, "whole day"),
                _simple_engine("room_tight", [r for r in records if r["engine"] == "room_tight"], None, "+60 min"),
                _simple_engine("stretched", [r for r in records if r["engine"] == "stretched"], None, "+60 min")]
@@ -492,3 +562,26 @@ def page(now: Optional[dt.datetime] = None) -> dict:
     out = {**out, "freshness": freshness.same_day(SOURCE, as_of, now, delayed=True) if as_of else freshness.stamp(SOURCE, None, now, 0, delayed=True)}
     _cache["v"] = (time.time(), out)
     return out
+
+
+_warming = threading.Lock()
+VERDICT_REWARM_S = 30 * 60
+
+
+def cached_verdict(engine: str) -> Optional[str]:
+    """That engine's verdict from the last scorecard, without waiting for one: when none is cached (or it is over
+    VERDICT_REWARM_S old), one is worked out on a background thread and this answers None ("scoring") until it is ready."""
+    hit = _cache.get("v")
+    if hit and time.time() - hit[0] < VERDICT_REWARM_S:     # a verdict moves once a day: no need to rebuild often
+        return next((e["verdict"] for e in hit[1].get("engines", []) if e["engine"] == engine), None)
+    if _warming.acquire(blocking=False):
+        def warm() -> None:
+            try:
+                page()
+            except Exception as e:  # noqa: BLE001 - the Desk line just stays without a verdict
+                log.warning("engines: warm-up: %r", e)
+            finally:
+                _warming.release()
+        threading.Thread(target=warm, daemon=True, name="engines-warm").start()
+    stale = hit[1] if hit else {}
+    return next((e["verdict"] for e in stale.get("engines", []) if e["engine"] == engine), None)

@@ -88,6 +88,13 @@ body.wide .rail{display:none}
 .rails.locked{border-color:var(--sell);background:color-mix(in srgb,var(--sell) 8%,var(--card))}
 .gr{display:flex;align-items:center;gap:6px;font-size:13px}.gr b{font-weight:600;color:var(--muted)}
 .regime{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.v2line{margin:10px 0 0;overflow-wrap:anywhere}.v2line:empty{display:none}
+.st-latest{margin:0;font-size:16px;font-weight:600;line-height:1.45;overflow-wrap:anywhere}.st-latest time{color:var(--muted);font-weight:650;margin-right:4px}
+.st-none{font-weight:500;color:var(--muted)}.st-why{margin:4px 0 0}
+.st-more{margin-top:12px}.st-more summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--muted);min-height:44px;display:flex;align-items:center;list-style:none}
+.st-more summary::-webkit-details-marker{display:none}.st-more summary::before{content:"▸";margin-right:6px}.st-more[open] summary::before{content:"▾"}
+.st-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.st-list li{display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px;font-size:13.5px;line-height:1.45;overflow-wrap:anywhere}.st-list time{color:var(--muted);font-variant-numeric:tabular-nums}
 .window{font-size:13px;font-weight:600;padding:10px 16px;border-radius:16px;background:var(--soft)}
 .window.locked{background:color-mix(in srgb,var(--sell) 14%,transparent);color:var(--sell)}
 
@@ -128,6 +135,11 @@ body.wide .rail{display:none}
     <section class="card" aria-labelledby="regH">
       <div class="chead"><h2 id="regH">Market regime</h2><span class="spacer"></span><span class="meta" id="regAsOf"></span></div>
       <div class="regime" id="regime"><span class="skel" style="width:70%"></span></div>
+      <p class="meta v2line" id="leanV2"></p>
+    </section>
+    <section class="card" id="storyCard" aria-labelledby="storyH" hidden>
+      <div class="chead"><h2 id="storyH">What's happening</h2><span class="spacer"></span><span class="meta st-meta"></span></div>
+      <div class="st-body" aria-live="polite"></div>
     </section>
     <section class="card" id="orb" aria-labelledby="orbH"></section>
     <section class="card" aria-labelledby="sigH">
@@ -172,6 +184,7 @@ body.wide .rail{display:none}
 <script nonce="__NONCE__" src="/static/wsjournal.js"></script>
 <script nonce="__NONCE__" src="/static/wspalette.js"></script>
 <script nonce="__NONCE__" src="/static/wsalerts.js"></script>
+<script nonce="__NONCE__" src="/static/wsstory.js"></script>
 <script nonce="__NONCE__" src="/static/ws.js"></script>
 </body>
 </html>

@@ -210,6 +210,33 @@ class StoreTests(unittest.TestCase):
             self.assertFalse((Path(d) / ("%s.json" % DAY)).exists())
 
 
+class HalfDayTests(unittest.TestCase):
+    HALF = "2026-12-24"   # 1:00 PM early close
+
+    def test_saved_half_day_is_rebuilt_once_without_the_after_close_bar(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(es, "store_dir", return_value=Path(d)):
+            path = Path(d) / ("%s.json" % self.HALF)
+            path.write_text(json.dumps({"rules_version": es.RULES_VERSION, "open30": [], "old": True}))
+            now = dt.datetime(2026, 12, 28, 9, 0, tzinfo=NY)
+            out = es.lean_history(now, lambda s, day: mk(trend_day(), day=self.HALF), days=[self.HALF])
+            saved = json.loads(path.read_text())
+            self.assertTrue(saved.get("early_cut"))
+            self.assertNotIn("old", saved)
+            self.assertTrue(out[self.HALF].get("early_cut"))
+
+    def test_half_day_kept_when_bars_are_gone(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(es, "store_dir", return_value=Path(d)):
+            path = Path(d) / ("%s.json" % self.HALF)
+            path.write_text(json.dumps({"rules_version": es.RULES_VERSION, "open30": [], "old": True}))
+
+            def gone(sym, day):
+                raise es.bars.BarsError("no bars")
+            now = dt.datetime(2026, 12, 28, 9, 0, tzinfo=NY)
+            out = es.lean_history(now, gone, days=[self.HALF])
+            self.assertTrue(out[self.HALF].get("old"))
+            self.assertTrue(json.loads(path.read_text()).get("old"))
+
+
 class ReportTests(unittest.TestCase):
     def test_report_shape(self):
         days = {DAY: es.lean_day(mk(trend_day()), mk(trend_day()), DAY)}

@@ -28,6 +28,8 @@ A short map for anyone adding a feature. Information only: nothing in this app p
 | Source, as-of time and fresh / stale / unavailable | `freshness.py` |
 | Live Desk candles and price lines | `candles.js`, `desk.js` |
 | Which reads help: lean, gamma regime and tags scored vs a baseline | `enginescore.py`, `wsengines.js`, `/api/engine-scores` |
+| Lean v2: the lean lowered (never flipped) by flow, gamma, VIX, sectors, macro windows and traps | `leanv2.py`, `enginescore.lean_v2_day`, `/api/lean` `v2`, `ws.js` drawV2 |
+| What's happening: plain-word lines from stored facts (no AI), fact hash, per-day timeline | `commentary.py`, `wsstory.js`, `/api/commentary`, hub topic `story` |
 | Options flow audit (coverage, gaps, how sides were decided) | `flowaudit.py`, `flow.py` |
 | Shadow plays (filter cost, random baseline) | `shadows.py`, `playscan.py`, `playedge.costs` |
 | Keep the Mac awake in market hours | `awake.py` |

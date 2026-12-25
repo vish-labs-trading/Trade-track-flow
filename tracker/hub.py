@@ -13,7 +13,7 @@ import threading
 from collections import deque
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
-TOPICS = ("live", "held", "today", "lean", "ctx")   # the Desk's feeds (flow and plays still poll)
+TOPICS = ("live", "held", "today", "lean", "ctx", "story")   # the Desk's feeds (flow and plays still poll)
 RING = 500            # events kept for resume
 QUEUE_MAX = 200       # events a slow page may fall behind before it is sent a fresh snapshot instead
 MAX_SUBSCRIBERS = 4   # browsers allow ~6 connections per host; leave room for the page's own fetches
