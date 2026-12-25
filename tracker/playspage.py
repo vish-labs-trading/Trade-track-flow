@@ -6,9 +6,9 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import time
-from typing import Optional
+from typing import Callable, Optional
 
-from tracker import clock, events, flow, habits, playedge, pacecues, playbadges, playplan, playreads, pctfmt, plays, playscan, playstats, shadows
+from tracker import clock, events, flow, habits, playedge, pacecues, playbadges, playplan, playreads, pctfmt, plays, playscan, playscores, playstats, shadows
 
 SORTS = ("newest", "peak", "now")
 
@@ -44,12 +44,12 @@ COSTS_TTL_S = 300
 _COSTS: dict = {}
 
 
-def _costs(items: list[dict], stop: float, today: dt.date) -> dict:
+def _costs(items: list[dict], stop: float, today: dt.date, score: Callable = plays.outcome) -> dict:
     """The filter-cost table re-scores every kept shadow record: worked out at most every COSTS_TTL_S."""
     key, hit = (today.isoformat(), stop), _COSTS.get("v")
     if hit and hit[0] == key and time.monotonic() - hit[1] < COSTS_TTL_S:
         return hit[2]
-    out = playedge.costs(shadows.recent(today), items, stop, today)
+    out = playedge.costs(shadows.recent(today), items, stop, today, score)
     _COSTS["v"] = (key, time.monotonic(), out)
     return out
 
@@ -61,21 +61,23 @@ def page(now: dt.datetime, sort: str = "newest", pick: Optional[str] = None, pat
     stop = float(cfg.get("options_stop_loss_pct") or plays.DEFAULT_STOP_PCT)
     today = now.date()
     items = plays.tidy(plays.load(path or plays.FILE), today)
-    outs = {p["id"]: plays.outcome(p, stop) for p in items}
+    score = playscores.Scores(items)
+    outs = {p["id"]: score(p, stop) for p in items}
     th = pacecues.settings(cfg)
     rows = {p["id"]: row(p, outs[p["id"]], today, now, th) for p in items}
     todays = [rows[p["id"]] for p in items if p["date"] == today.isoformat()]
     earlier = [rows[p["id"]] for p in items if p["date"] < today.isoformat() and plays.alive(p, today)]
     done = [rows[p["id"]] for p in items if p["date"] < today.isoformat() and not plays.alive(p, today)]
     week_start = (today - dt.timedelta(days=today.weekday())).isoformat()
-    edge = playedge.report(items, stop, today)
+    edge = playedge.report(items, stop, today, score)
     target = float(cfg.get("options_take_profit_pct") or playstats.DEFAULT_TARGET_PCT)
-    edge = {**edge, "costs": _costs(items, stop, today), "stats": playstats.report(items, stop, target, today)}
+    edge = {**edge, "costs": _costs(items, stop, today, score),
+            "stats": playstats.report(items, stop, target, today, score)}
     out = {"date": today.isoformat(), "sort": sort, "stop_pct": stop,
            "today": _sorted(todays, sort), "earlier": _sorted(earlier, sort), "finished": _sorted(done, sort)[:60],
-           "stats": {"today": plays.stats([p for p in items if p["date"] == today.isoformat()], stop),
-                     "week": plays.stats([p for p in items if p["date"] >= week_start], stop),
-                     "all": plays.stats(items, stop)},
+           "stats": {"today": plays.stats([p for p in items if p["date"] == today.isoformat()], stop, score),
+                     "week": plays.stats([p for p in items if p["date"] >= week_start], stop, score),
+                     "all": plays.stats(items, stop, score)},
            "settings": {"min_premium": cfg.get("plays_min_premium_usd") or playscan.NOTABLE_USD,
                         "gate": cfg.get("plays_gate") or "all"},
            "scan": playscan.log_summary(today.isoformat()),
@@ -85,7 +87,7 @@ def page(now: dt.datetime, sort: str = "newest", pick: Optional[str] = None, pat
     chosen = next((p for p in items if p["id"] == pick), None)
     if chosen:
         finished = [p for p in items if not plays.alive(p, today)]
-        out["detail"] = detail(chosen, outs[chosen["id"]], cfg, now, finished)
+        out["detail"] = detail(chosen, outs[chosen["id"]], cfg, now, finished, score)
     return out
 
 
@@ -163,7 +165,8 @@ def swing_plan(p: dict) -> Optional[list[str]]:
             "Flat by 3:00 PM ET on expiration day (%s)" % p["expiry"]]
 
 
-def detail(p: dict, o: dict, cfg: dict, now: dt.datetime, finished: list[dict]) -> dict:
+def detail(p: dict, o: dict, cfg: dict, now: dt.datetime, finished: list[dict],
+           score: Callable = plays.outcome) -> dict:
     cap = habits.risk_cap(cfg, option=True)
     if cap and p.get("risk") == "half":   # VIX spike or chop day: half the usual loss cap
         cap = cap / 2
@@ -172,7 +175,7 @@ def detail(p: dict, o: dict, cfg: dict, now: dt.datetime, finished: list[dict]) 
             "expiry": p["expiry"], "contract": p["contract"], "date": p["date"], "alert_at": p["alert_at"][11:16],
             "status": "final" if playbadges.quote_state(p, o, now) == "final" else "open" if live else p.get("status"), "source": p.get("source"), "alerts": p.get("alerts") or [],
             "prime": bool(p.get("prime")), "style": plays.style(p["expiry"], dt.date.fromisoformat(p["date"])),
-            "outcome": o, "momentum": plays.momentum(o, pacecues.settings(cfg)), "follow": plays.follow_through(finished, float(cfg.get("options_stop_loss_pct") or 15)),
+            "outcome": o, "momentum": plays.momentum(o, pacecues.settings(cfg)), "follow": plays.follow_through(finished, float(cfg.get("options_stop_loss_pct") or 15), score),
             "playback": playback(p, o), "thesis": p.get("thesis"), "context": p.get("context"), "reads": p.get("reads") or {},
             "trigger": p.get("trigger"), "spot": p.get("spot"), "quote": p.get("quote"),
             "side": p.get("side"), "flags": p.get("flags") or {}, "score": p.get("score"), "conviction": p.get("conviction"),

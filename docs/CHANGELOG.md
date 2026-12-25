@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Plays tab opens about 10 times faster
+- The Plays page worked every play's score out from scratch about 13 times on each load, and again every 15
+  seconds. Scores are now remembered between loads (`tracker/playscores.py`) and only plays with a new price are
+  scored again. The numbers on the page are the same.
+- A remembered score is used only when the play's entry, alert time, every price in its record, the stop, the
+  milestones and the market calendar are all unchanged. The first load after the app starts takes about half as
+  long as before.
+
 ### Journal: Download CSV
 - A "Download CSV" button on the Journal saves the trades shown, with your search, kind filter and sort, as a
   spreadsheet file (journal-YYYY-MM-DD.csv): date, time, symbol, contract, side, qty, entry, exit, P&L, % move,

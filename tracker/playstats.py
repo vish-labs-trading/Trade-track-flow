@@ -52,10 +52,10 @@ def _peak_day(p: dict, o: dict) -> int:
     return (dt.datetime.fromtimestamp(o["peak_ts"], plays.NY).date() - dt.date.fromisoformat(p["date"])).days
 
 
-def group(items: list[dict], outs: dict, stop: float, target: float) -> dict:
+def group(items: list[dict], outs: dict, stop: float, target: float, score: Callable = plays.outcome) -> dict:
     n = len(items)
     winners = [p for p in items if outs[p["id"]]["milestones"][0]["reached"]]
-    tgt = [plays.outcome(p, stop, (target,))["milestones"][0]["before_stop"] for p in items]
+    tgt = [score(p, stop, (target,))["milestones"][0]["before_stop"] for p in items]
     out = {"n": n, "target_first": sum(tgt), "target_first_pct": round(sum(tgt) / n * 100) if n else None,
            "reached_25": len(winners),
            "low_before_peak": _count([outs[p["id"]]["low_pct"] for p in winners], LOW_BUCKETS, below=True),
@@ -66,11 +66,11 @@ def group(items: list[dict], outs: dict, stop: float, target: float) -> dict:
     return out
 
 
-def sensitivity(items: list[dict]) -> list[dict]:
+def sensitivity(items: list[dict], score: Callable = plays.outcome) -> list[dict]:
     """[{stop, n, hits: [+25, +50, +100 before that stop]}]."""
     rows = []
     for s in STOPS:
-        outs = [plays.outcome(p, float(s)) for p in items]
+        outs = [score(p, float(s)) for p in items]
         rows.append({"stop": s, "n": len(items),
                      "hits": [sum(1 for o in outs if o["milestones"][k]["before_stop"]) for k in range(3)]})
     return rows
@@ -95,10 +95,10 @@ CUTS: dict[str, Callable[[dict], bool]] = {
 
 
 def report(items: list[dict], stop: float = plays.DEFAULT_STOP_PCT, target: float = DEFAULT_TARGET_PCT,
-           today: Optional[dt.date] = None) -> dict:
+           today: Optional[dt.date] = None, score: Callable = plays.outcome) -> dict:
     today = today or dt.date.today()
     settled = [p for p in items if playedge._settled(p, today)]
-    outs = {p["id"]: plays.outcome(p, stop) for p in settled}
+    outs = {p["id"]: score(p, stop) for p in settled}
     done = [p for p in settled if not outs[p["id"]]["data_gap"]]
     still_open = sum(1 for p in items if p.get("status") == "open")
     horizons = []
@@ -106,9 +106,9 @@ def report(items: list[dict], stop: float = plays.DEFAULT_STOP_PCT, target: floa
         mine = [p for p in done if horizon(p) == h]
         if not mine:
             continue
-        cuts = [{"cut": name, **group([p for p in mine if fn(p)], outs, stop, target)}
+        cuts = [{"cut": name, **group([p for p in mine if fn(p)], outs, stop, target, score)}
                 for name, fn in CUTS.items() if any(fn(p) for p in mine)]
-        horizons.append({"key": h, "label": label, "cuts": cuts, "stops": sensitivity(mine)})
+        horizons.append({"key": h, "label": label, "cuts": cuts, "stops": sensitivity(mine, score)})
     return {"horizons": horizons, "stop_pct": stop, "target_pct": target, "measured": len(done), "total": len(items),
             "gaps": len(settled) - len(done), "not_settled": len(items) - len(settled), "in_progress": still_open > 0,
             "open": still_open, "low_buckets": [b for _, b in LOW_BUCKETS], "peak_buckets": [b for _, b in PEAK_BUCKETS]}

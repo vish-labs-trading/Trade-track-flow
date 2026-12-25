@@ -23,7 +23,7 @@ import datetime as dt
 import math
 import re
 import secrets
-from typing import Optional
+from typing import Callable, Optional
 
 from tracker import clock, events
 from tracker.skills import TRADER, read_json, write_json
@@ -173,12 +173,15 @@ def _pct(px: float, entry: float) -> float:
     return round((px / entry - 1) * 100, 1)
 
 
-def outcome(p: dict, stop_pct: float = DEFAULT_STOP_PCT, milestones: tuple = MILESTONES) -> dict:
+def outcome(p: dict, stop_pct: float = DEFAULT_STOP_PCT, milestones: tuple = MILESTONES,
+            calendar: Optional[list] = None) -> dict:
     """Now / peak / low before peak / milestones / time to peak / ratio / stop-first, from the price path.
-    milestones: the gains to mark (+25/+50/+100 for plays; your sell-ladder steps for your own trades)."""
+    milestones: the gains to mark (+25/+50/+100 for plays; your sell-ladder steps for your own trades).
+    calendar: the market events to use (today's list when left out). Reads only entry, alert_ts and path from the
+    play; tracker/playscores.py remembers scores by exactly those, so a new input here must join its key."""
     entry, start = float(p["entry"]), float(p["alert_ts"])
     # only prices stamped inside a regular session count: after-hours quotes (and expired contracts) are not peaks
-    path = [(float(t), float(px)) for t, px in events.tradable_points(p.get("path") or []) if float(t) >= start and px]
+    path = [(float(t), float(px)) for t, px in events.tradable_points(p.get("path") or [], calendar) if float(t) >= start and px]
     last_tradable = path[-1][0] if path else None
     if not path:
         path = [(start, entry)]
@@ -317,9 +320,9 @@ def _money(x: float) -> str:
     return "$%.2f" % x
 
 
-def follow_through(finished: list[dict], stop_pct: float = DEFAULT_STOP_PCT) -> Optional[dict]:
+def follow_through(finished: list[dict], stop_pct: float = DEFAULT_STOP_PCT, score: Callable = outcome) -> Optional[dict]:
     """Of your finished plays that reached +25% before the stop, how many went on to +100%? From your own history."""
-    reached = [outcome(p, stop_pct) for p in finished]
+    reached = [score(p, stop_pct) for p in finished]
     base = [o for o in reached if o["milestones"][0]["before_stop"]]
     if len(base) < FOLLOW_MIN_PLAYS:
         return None
@@ -327,9 +330,9 @@ def follow_through(finished: list[dict], stop_pct: float = DEFAULT_STOP_PCT) -> 
     return {"base": len(base), "hit": on, "text": "Past plays that reached +25%%: %d of %d went on to +100%%." % (on, len(base))}
 
 
-def stats(items: list[dict], stop_pct: float = DEFAULT_STOP_PCT) -> dict:
+def stats(items: list[dict], stop_pct: float = DEFAULT_STOP_PCT, score: Callable = outcome) -> dict:
     """Hit rates the honest way: every play counts, and the stop-first ones are named."""
-    outs = [outcome(p, stop_pct) for p in items]
+    outs = [score(p, stop_pct) for p in items]
     n = len(outs)
     out = {"plays": n, "stop_first": sum(1 for o in outs if o["stop_first"])}
     for i, m in enumerate(MILESTONES):

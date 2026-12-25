@@ -77,12 +77,13 @@ def tags_of(p: dict) -> list[str]:
     return [str(t) for t in p.get("tags") or [] if isinstance(t, str)][:12]
 
 
-def report(items: list[dict], stop_pct: float = plays.DEFAULT_STOP_PCT, today: Optional[dt.date] = None) -> dict:
+def report(items: list[dict], stop_pct: float = plays.DEFAULT_STOP_PCT, today: Optional[dt.date] = None,
+           score: Callable = plays.outcome) -> dict:
     """{"all": score, "features": [{"name", "groups": [{"value", ...score}]}], "tags": [...]}.
     Only plays with at least an hour of tracking (or finished) count, so a play posted a minute ago isn't a 'loss'."""
     today = today or dt.date.today()
     settled = [p for p in items if _settled(p, today)]
-    all_outs = {p["id"]: plays.outcome(p, stop_pct) for p in settled}
+    all_outs = {p["id"]: score(p, stop_pct) for p in settled}
     # a play whose price record has a long gap before its peak may have missed the stop or the peak: shown, not scored
     done = [p for p in settled if not all_outs[p["id"]]["data_gap"]]
     outs = {p["id"]: all_outs[p["id"]] for p in done}
@@ -109,7 +110,7 @@ def report(items: list[dict], stop_pct: float = plays.DEFAULT_STOP_PCT, today: O
 
 
 def costs(records: list[dict], items: list[dict], stop_pct: float = plays.DEFAULT_STOP_PCT,
-          today: Optional[dt.date] = None) -> dict:
+          today: Optional[dt.date] = None, score: Callable = plays.outcome) -> dict:
     """What the filters cost, and the random baseline, from shadow records (tracker/shadows.py).
     items: the plays. Only plays found in the flow on days shadows were collected are compared, so all three
     rows cover the same sessions. Each filter row: shadows that filter blocked at all, and
@@ -119,7 +120,7 @@ def costs(records: list[dict], items: list[dict], stop_pct: float = plays.DEFAUL
     today = today or dt.date.today()
     since = min((x["date"] for x in records), default=None)
     mine = [p for p in items if since and p.get("source") == "flow" and p["date"] >= since and _settled(p, today)]
-    mine_outs = [o for o in (plays.outcome(p, stop_pct) for p in mine) if not o["data_gap"]]
+    mine_outs = [o for o in (score(p, stop_pct) for p in mine) if not o["data_gap"]]
     posted = {**_score(mine_outs), "otm_pct": _avg([p.get("otm_pct") for p in mine])}
     done = [x for x in records if _settled(x, today)]
     outs = {x["id"]: _outcome_cached(x, stop_pct) for x in done}
@@ -164,6 +165,8 @@ def _avg(xs: list) -> Optional[float]:
 
 
 def _settled(p: dict, today: dt.date) -> bool:
+    if p.get("status") != "open" or p["date"] < today.isoformat():
+        return True      # most plays: no need to walk the path
     path = events.tradable_points(p.get("path") or [])
     tracked_s = (path[-1][0] - p["alert_ts"]) if path else 0
-    return p.get("status") != "open" or p["date"] < today.isoformat() or tracked_s >= 3600
+    return tracked_s >= 3600

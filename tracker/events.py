@@ -205,6 +205,11 @@ def session_bounds(day: str, events: Optional[list] = None) -> Optional[tuple[in
     return SESSION_OPEN_MIN, int(h) * 60 + int(m)
 
 
+def current() -> list[dict]:
+    """All events as they are now, for scoring many paths against one calendar."""
+    return _cached_events()
+
+
 def tradable_points(points: list, events: Optional[list] = None) -> list:
     """The [[epoch_s, price], ...] points stamped inside a regular session (9:30 up to the close, 1:00 PM on an
     early-close day; none on weekends or holidays). Quotes outside it aren't prices anyone could trade at."""
