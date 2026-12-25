@@ -142,6 +142,16 @@ class SavedCopyTests(unittest.TestCase):
         self.gate.set()
         self.assertEqual(len(server.earnings_rows(newsfeed)), 1)
 
+    def test_the_calendar_gives_up_after_its_own_limit_while_the_read_carries_on(self):
+        self.assertEqual(server.EARNINGS_WAIT_S, 45)
+        self.result = copy(NOW)
+        with mock.patch.object(server, "EARNINGS_WAIT_S", 0.05):
+            self.assertEqual(server.earnings_rows(newsfeed), [])   # nothing saved and the feeds are slow
+        self.assertTrue(server.NEWS_REFRESH.running)
+        self.done()
+        self.assertEqual(len(server.earnings_rows(newsfeed)), 1)
+        self.assertEqual(len(self.runs), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

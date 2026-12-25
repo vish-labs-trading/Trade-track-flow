@@ -1066,6 +1066,7 @@ def desk_checker() -> "deskalerts.Checker":
 
 
 EARNINGS_REFRESH_S = 6 * 3600
+EARNINGS_WAIT_S = 45   # the calendar's longest wait for a first news read; the read itself carries on
 
 
 def earnings_rows(newsfeed) -> list[dict]:
@@ -1075,7 +1076,7 @@ def earnings_rows(newsfeed) -> list[dict]:
     if time.time() - float(hit.get("at") or 0) > EARNINGS_REFRESH_S and not NEWS_REFRESH.failed_lately:
         NEWS_REFRESH.start()
         if not hit.get("data"):
-            NEWS_REFRESH.wait(STATE_TIMEOUT_S)
+            NEWS_REFRESH.wait(EARNINGS_WAIT_S)
             hit = read_json(newsfeed.CACHE) or {}
     return newsfeed.earnings_now((hit.get("data") or {}).get("earnings") or [], clock.now_ny())
 
