@@ -368,7 +368,7 @@ def load(path=FILE) -> list[dict]:
 
 
 def save(items: list[dict], path=FILE) -> list[dict]:
-    write_json(path, {"plays": items})
+    write_json(path, {"plays": items}, indent=None)      # rewritten every minute the market is open
     return items
 
 

@@ -83,7 +83,8 @@ def read_json(path: Any, default: Any = None) -> Any:
         return default
 
 
-def write_json(path: Any, data: Any) -> None:
+def write_json(path: Any, data: Any, indent: Optional[int] = 2) -> None:
+    """indent=None: one line, for big files no one reads by eye (several times faster to save)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     # a temp name of its own per write: two threads saving the same file at once (two pages loading the same
@@ -91,7 +92,7 @@ def write_json(path: Any, data: Any) -> None:
     tmp = path.with_name("%s.%d-%d.tmp" % (path.name, os.getpid(), threading.get_ident()))
     try:
         with open(tmp, "w") as fh:
-            json.dump(data, fh, indent=2)
+            fh.write(json.dumps(data, indent=indent))
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)

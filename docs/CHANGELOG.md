@@ -9,6 +9,8 @@
 - A remembered score is used only when the play's entry, alert time, every price in its record, the stop, the
   milestones and the market calendar are all unchanged. The first load after the app starts takes about half as
   long as before.
+- `trader/plays.json` is saved on one line: about a third of the size, and quicker to write every minute. Older
+  files still load.
 
 ### Journal: Download CSV
 - A "Download CSV" button on the Journal saves the trades shown, with your search, kind filter and sort, as a

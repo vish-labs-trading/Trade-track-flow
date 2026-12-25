@@ -258,6 +258,18 @@ class EveryInputTests(Base):
         self.assertLessEqual(len(kept[0]), playscores.MAX_QUESTIONS)
 
 
+class SaveTests(Base):
+    def test_the_plays_file_is_compact_and_reads_back_the_same(self):
+        rnd = random.Random(8)
+        items = [make_play(rnd, i) for i in range(1, 9)]
+        plays.save(items, self.path)
+        self.assertEqual(len(self.path.read_text().splitlines()), 1)
+        self.assertEqual(plays.load(self.path), items)
+        self.path.write_text(json.dumps({"plays": items}, indent=2))      # a file saved before this change
+        self.assertEqual(plays.load(self.path), items)
+        self.assertEqual([p.name for p in self.root.iterdir()], ["plays.json"])      # no temp files left
+
+
 class SettledTests(unittest.TestCase):
     def test_older_and_finished_plays_need_no_path(self):
         today = dt.date(2026, 12, 23)
