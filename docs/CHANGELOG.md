@@ -11,6 +11,12 @@
 - Settings go in `remote.json` (git-ignored): the server's addresses, tried in order, the folder and the port.
 - Works on Linux servers: banners and the voice need a Mac, so on a server they quietly do nothing for now.
 
+### Live alerts keep up when prices come fast
+- The live watcher asked "are new trades locked today?" about 18 times for every price with 8 stocks on the
+  board, and read your whole journal each time. With a long journal it fell behind the prices, so BUY and stop
+  alerts came later and later. It now remembers the answer until the minute turns or one of the files behind it
+  changes (checked on every price), so a new loss, a sit-out or the end of a cool-down still counts at once.
+
 ### Lean stops at the real close
 - On a 1:00 PM early close, the lean (and Lean v2 and the scorecard) no longer counts the 1:00–1:05 PM bar as
   part of the session; before, it only cut bars at 4:00 PM. Saved scorecard days on half days are rebuilt once

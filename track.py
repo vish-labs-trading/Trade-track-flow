@@ -1348,13 +1348,30 @@ def print_watch_result(res: dict, dry_run: bool) -> None:
         print("No room for: %s (the list holds 25; remove some first)" % ", ".join(res["full"]))
 
 
-def live_watcher():
-    from tracker import livestream
+def lock_files() -> list:
+    """Every file today_lock reads."""
+    return [CONFIG, TRACKER_CFG, JOURNAL, TRADER / "state" / "broker.json", PLANS, SITOUT]
+
+
+def live_locked():
+    """The live watcher's day-lock check: why new trades are locked, or "". Asked many times per price, so the
+    answer is kept until the minute turns or one of its files changes."""
+    from tracker import lockcheck
+    kept = lockcheck.Remembered()
 
     def locked(today: str) -> str:
-        lock = today_lock(today)
-        return lock["why"] if lock.get("locked") else ""
-    return livestream.Watcher(lambda: (load_config(), load_tracker_cfg()), locked)
+        now = clock.now_ny()
+
+        def work() -> str:
+            lock = today_lock(today, now)
+            return lock["why"] if lock.get("locked") else ""
+        return kept.get((today, now.date(), now.hour * 60 + now.minute), lock_files(), work)
+    return locked
+
+
+def live_watcher():
+    from tracker import livestream
+    return livestream.Watcher(lambda: (load_config(), load_tracker_cfg()), live_locked())
 
 
 def cmd_remote(a: argparse.Namespace) -> int:
