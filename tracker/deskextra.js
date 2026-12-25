@@ -23,7 +23,7 @@
     if (ctxBusy || !symbols.length || Date.now() - ctxAt < CONTEXT_MS) return;
     ctxBusy = true;
     try {
-      const r = await fetch("/api/desk-context?symbols=" + encodeURIComponent(symbols.join(",")), {cache: "no-store"});
+      const r = await SlowReads.get("/api/desk-context?symbols=" + encodeURIComponent(symbols.join(",")), SlowReads.BACKGROUND);
       if (r.ok) { const d = await r.json(); ctx = d.stocks || {}; mktGamma = d.gamma || null; ctxAt = Date.now(); onChange(); drawStrip(); }
     } catch (e) { /* the chips just stay as they were */ } finally { ctxBusy = false; }
   }
@@ -79,7 +79,7 @@
   async function loadSectors() {
     if (Date.now() - sectorsAt < SECTORS_MS) return;
     sectorsAt = Date.now();
-    try { const r = await fetch("/api/sectors", {cache: "no-store"}); if (r.ok) sectors = await r.json(); } catch (e) { /* keep the last strip */ }
+    try { const r = await SlowReads.get("/api/sectors", SlowReads.NORMAL); if (r.ok) sectors = await r.json(); } catch (e) { /* keep the last strip */ }
     drawStrip();
   }
   function spikes() {

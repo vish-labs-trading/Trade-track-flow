@@ -24,7 +24,7 @@
     c.busy = true;
     try {
       const want = daysOut();
-      const r = await fetch("/api/desk-options?symbol=" + encodeURIComponent(sym) + "&out=" + want, {cache: "no-store"});
+      const r = await SlowReads.get("/api/desk-options?symbol=" + encodeURIComponent(sym) + "&out=" + want, SlowReads.NORMAL);
       const body = await r.json();
       if (demoOn || want !== daysOut()) return;   // the switch moved while this was loading
       by[sym] = r.ok ? {data: body, at: Date.now(), err: ""} : {...c, at: Date.now(), err: body.error || "Options unavailable"};

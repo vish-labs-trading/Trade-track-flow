@@ -243,6 +243,8 @@ body.focus .feed,body.focus .tape,body.focus .secs{display:none}body.focus .floo
 <div class="take" id="take" hidden></div>
 <dialog id="dxForm" aria-label="Record a trade"></dialog>
 <script nonce="__NONCE__">window.TT_TOKEN = "__TOKEN__";</script>
+<script nonce="__NONCE__" src="/static/slowreads.js"></script>
+<script nonce="__NONCE__">window.SlowReads = window.SlowReads || {get: (url) => fetch(url, {cache: "no-store"})};   // a tracker started before this file existed</script>
 <script nonce="__NONCE__" src="/static/candles.js"></script>
 <script nonce="__NONCE__" src="/static/deskextra.js"></script>
 <script nonce="__NONCE__" src="/static/deskopts.js"></script>

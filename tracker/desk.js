@@ -151,7 +151,7 @@
     if (c.busy) return;
     c.busy = true;
     try {
-      const r = await fetch("/api/candles?symbol=" + encodeURIComponent(sym), {cache: "no-store"});
+      const r = await SlowReads.get("/api/candles?symbol=" + encodeURIComponent(sym), SlowReads.FIRST);
       const body = await r.json();
       candleBy[sym] = {bars: body.bars || c.bars, at: Date.now(), err: r.ok ? "" : body.error || "Candles unavailable"};
     } catch (e) {
@@ -166,7 +166,7 @@
     if (c && (c.busy || Date.now() - c.at < LEVELS_REFRESH_MS)) return;
     levelsBy[sym] = {...(c || {}), busy: true, at: Date.now()};
     try {
-      const L = await (await fetch("/api/levels?symbol=" + encodeURIComponent(sym), {cache: "no-store"})).json();
+      const L = await (await SlowReads.get("/api/levels?symbol=" + encodeURIComponent(sym), SlowReads.BACKGROUND)).json();
       levelsBy[sym] = {flip: L.flip, call_wall: L.call_wall, put_wall: L.put_wall, at: Date.now(), busy: false};
     } catch (e) {
       levelsBy[sym] = {at: Date.now(), busy: false};   // no levels: the chart just leaves those lines out

@@ -99,7 +99,7 @@ class MonitorArgsTests(unittest.TestCase):
                 server.build_args("option_order", {"symbol": "SOFI", **bad})
 
     def test_only_whitelisted_static_files(self):
-        self.assertEqual(set(server.STATIC), {"board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js", "orbchart.js", "wscards.js", "ws.js", "wsutil.js", "wsresults.js", "wsdrawer.js", "wsrecap.js", "wspalette.js", "wsdays.js", "wsalerts.js", "wsbrief.js", "wsadd.js", "wsjournal.js", "wsengines.js", "wscal.js", "wspacks.js", "wsstory.js"})
+        self.assertEqual(set(server.STATIC), {"board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "slowreads.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js", "orbchart.js", "wscards.js", "ws.js", "wsutil.js", "wsresults.js", "wsdrawer.js", "wsrecap.js", "wspalette.js", "wsdays.js", "wsalerts.js", "wsbrief.js", "wsadd.js", "wsjournal.js", "wsengines.js", "wscal.js", "wspacks.js", "wsstory.js"})
 
 
 class WorkspaceTests(unittest.TestCase):

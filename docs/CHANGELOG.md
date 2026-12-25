@@ -34,6 +34,13 @@
 - Rides the Desk's live connection (topic "story", once a minute) and falls back to /api/commentary.
   A tracker started before this update needs a restart to show the card.
 
+### Slow prices no longer hold up the rest of the app
+- Live Desk: candles, option cards, context and levels now take turns (at most 4 at a time, candles first, the
+  once-a-day levels one at a time). Before, opening the Desk could use every connection the browser allows, so the
+  candles and the other tabs waited behind the levels.
+- Commands that only read your own files (today, state, trade card, panels, watchlist, pasted levels) have their own
+  2 slots. Option cards, news and signals keep the same 6, so no more of them run at once than before.
+
 ### Lean v2, scored beside the lean
 - A second lean, "Lean v2", starts from the same SPY / QQQ rules (R1–R6) and then checks six things the app
   already has: option flow on SPY and QQQ over the last 30 minutes, SPY against the gamma flip worked out before

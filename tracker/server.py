@@ -39,7 +39,7 @@ WORKSPACE_HTML = Path(__file__).resolve().parent / "workspace.html"
 HEALTH_HTML = Path(__file__).resolve().parent / "health.html"
 LIVE = None   # the live watcher (set by serve); the Live Desk reads its snapshot
 PAGES = {"/": APP_HTML, "/news": NEWS_HTML, "/flow": FLOW_HTML, "/desk": DESK_HTML, "/health": HEALTH_HTML, "/workspace": WORKSPACE_HTML}
-STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js", "orbchart.js", "wscards.js", "ws.js", "wsutil.js", "wsresults.js", "wsdrawer.js", "wsrecap.js", "wspalette.js", "wsdays.js", "wsalerts.js", "wsbrief.js", "wsadd.js", "wsjournal.js", "wsengines.js", "wscal.js", "wspacks.js", "wsstory.js")}
+STATIC = {name: Path(__file__).resolve().parent / name for name in ("board.js", "ticket.js", "options.js", "news.js", "flow.js", "habits.js", "desk.js", "candles.js", "slowreads.js", "deskopts.js", "deskextra.js", "health.js", "today.js", "results.js", "plays.js", "levels.js", "lean.js", "orbchart.js", "wscards.js", "ws.js", "wsutil.js", "wsresults.js", "wsdrawer.js", "wsrecap.js", "wspalette.js", "wsdays.js", "wsalerts.js", "wsbrief.js", "wsadd.js", "wsjournal.js", "wsengines.js", "wscal.js", "wspacks.js", "wsstory.js")}
 TRACK = APP_ROOT / "track.py"
 PRACTICE_ROOT = APP_ROOT / "practice"
 SEED_FILES = ("config.json", "tracker.json", "focus.json", "watchlist.json", "universe.txt",
@@ -591,18 +591,27 @@ def command(args: list[str], practice_now: Optional[str]) -> tuple[list[str], di
 
 
 QUICK_SLOTS = threading.BoundedSemaphore(6)   # at most 6 helper commands at once, so a flood can't swamp the Mac
+LOCAL_SLOTS = threading.BoundedSemaphore(2)   # kept apart for commands that only read your own files
+# These never ask a price or news provider, so slow providers can't hold them up. Anything not listed here counts
+# as provider work and shares QUICK_SLOTS (insights and review look up prices for skipped signals).
+LOCAL_COMMANDS = frozenset({"state", "ticket", "today", "panels", "monitor", "callouts"})
+
+
+def _slots(args: list[str]) -> threading.BoundedSemaphore:
+    return LOCAL_SLOTS if args and args[0] in LOCAL_COMMANDS else QUICK_SLOTS
 
 
 def run_quick(args: list[str], practice_now: Optional[str]) -> str:
     cmd, env = command(args, practice_now)
-    if not QUICK_SLOTS.acquire(timeout=STATE_TIMEOUT_S):
+    slots = _slots(args)
+    if not slots.acquire(timeout=STATE_TIMEOUT_S):
         return ""
     try:
         proc = subprocess.run(cmd, cwd=str(APP_ROOT), env=env, capture_output=True, text=True, timeout=STATE_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         return ""
     finally:
-        QUICK_SLOTS.release()
+        slots.release()
     return proc.stdout
 
 
