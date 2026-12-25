@@ -5,7 +5,7 @@
   const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const safe = (u) => /^https?:\/\//i.test(String(u || "")) ? u : null;
   const ny = (iso, opts) => new Date(iso).toLocaleString("en-US", {timeZone: "America/New_York", ...opts});
-  const PAGE = 40, AUTO_MS = 5 * 60 * 1000;
+  const PAGE = 40, AUTO_MS = 5 * 60 * 1000, CHECK_MS = 3000;
   const TAGS = ["earnings", "analyst", "deal", "legal", "capital", "people", "risk", "halt", "regulatory", "macro"];
 
   const style = document.createElement("style");
@@ -57,6 +57,13 @@
     }).join("");
   }
 
+  /** When this was read. A saved copy always says its day and age, so it can't pass for a new one. */
+  function readAt(d) {
+    if (!d.saved) return "Updated " + ny(d.built, {hour: "numeric", minute: "2-digit"}) + " NY" + (d.cached ? " (cached)" : "") + (d.refreshing ? " · getting newer news…" : "");
+    return "Saved copy from " + ny(d.built, {weekday: "short", hour: "numeric", minute: "2-digit"}) + " NY, " + ago(d.built) +
+      (d.refreshing ? " · getting newer news…" : " · couldn't get newer news; Refresh tries again");
+  }
+
   function moves(list) {
     if (!list.length) return '<span class="nw-empty">No prices.</span>';
     return list.slice().sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct)).map((m) =>
@@ -77,7 +84,7 @@
         <div data-n="notes"></div>
         <div class="nw-list" data-n="list" style="margin-top:8px"></div></section></div>`;
     const el = (n) => root.querySelector(`[data-n="${n}"]`);
-    let data = null, ticker = "ALL", tag = "ALL", shown = PAGE, busy = false;
+    let data = null, ticker = "ALL", tag = "ALL", shown = PAGE, busy = false, check = null;
 
     const pool = () => data.items.filter((i) => !el("named").checked || i.relevant !== false);
     function filtered() {
@@ -109,9 +116,9 @@
         : '<p class="nw-empty">Nothing matches. Try All.</p>';
     }
     function render() {
-      el("when").textContent = "Updated " + ny(data.built, {hour: "numeric", minute: "2-digit"}) + " NY" + (data.cached ? " (cached)" : "");
+      el("when").textContent = readAt(data);
       el("earn").innerHTML = earnings(data.earnings || []);
-      el("moves").innerHTML = moves(data.moves || []);
+      el("moves").innerHTML = data.saved ? `<span class="nw-empty">${data.refreshing ? "Getting current prices…" : "No current prices."}</span>` : moves(data.moves || []);
       const items = pool(), counts = {};
       items.forEach((i) => i.tickers.forEach((t) => { counts[t] = (counts[t] || 0) + 1; }));
       chips(el("tks"), [["ALL", `All (${items.length})`]].concat(
@@ -129,6 +136,8 @@
         const d = await r.json();
         if (!r.ok || d.error) throw new Error(d.error || (r.status === 404 ? "restart the app to load the news page" : "news unavailable"));
         data = d; render();
+        clearTimeout(check);
+        if (d.refreshing) check = setTimeout(() => load(false), CHECK_MS);   // cheap: reads the saved file, asks no feed
       } catch (e) {
         el("when").textContent = "Couldn't load news: " + e.message;
       } finally {

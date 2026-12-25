@@ -21,6 +21,8 @@ NY = ZoneInfo("America/New_York")
 MARKET = ("SPY", "QQQ")
 CACHE = TRADER / "cache" / "news-page.json"
 CACHE_TTL_S = 300
+SAVED_MAX_S = 24 * 3600    # an older saved copy is never shown while newer news is read
+NEWS_TIMEOUT_S = 120        # slow feeds need over a minute; the page shows the saved copy meanwhile
 HOURS = 72
 MAX_TICKERS = 16
 EARNINGS_SOON_DAYS = 14     # inside a weekly or next-month expiry: options price in the move, then IV crush
@@ -131,7 +133,7 @@ def build(now: dt.datetime, fetch: Callable[[list[str]], Optional[dict]], chain:
 
 
 def _fetch_news(syms: list[str]) -> Optional[dict]:
-    return run_json("news", ["--tickers"] + syms + ["--hours", str(HOURS), "--all", "--dry-run"], timeout=45)
+    return run_json("news", ["--tickers"] + syms + ["--hours", str(HOURS), "--all", "--dry-run"], timeout=NEWS_TIMEOUT_S)
 
 
 def _chain(sym: str) -> dict:
@@ -139,10 +141,59 @@ def _chain(sym: str) -> dict:
     return optchain.chain(sym)
 
 
+def fresh() -> Optional[dict]:
+    """The page read in the last few minutes, or None."""
+    hit = read_json(CACHE) or {}
+    if time.time() - hit.get("at", 0) < CACHE_TTL_S and hit.get("data"):
+        return {**hit["data"], "cached": True}
+    return None
+
+
+def tried_lately() -> bool:
+    """A refresh failed in the last few minutes (the saved copy was kept): don't ask again yet."""
+    return time.time() - ((read_json(CACHE) or {}).get("tried") or 0) < CACHE_TTL_S
+
+
+def _earnings_now(rows: list[dict], now: dt.datetime) -> list[dict]:
+    """Saved earnings dates counted from today: a day may have passed since they were read."""
+    out = []
+    for e in rows:
+        days = (dt.datetime.fromisoformat(e["date"]).astimezone(NY).date() - now.date()).days
+        if days >= 0:
+            out.append({**e, "days": days, "soon": days <= EARNINGS_SOON_DAYS})
+    return out
+
+
+def _too_old(when: Optional[str], now: dt.datetime) -> bool:
+    """Past the page's 72 hours. A time that can't be read is left for the page to show as it does today."""
+    try:
+        return dt.datetime.fromisoformat(str(when)) < now - dt.timedelta(hours=HOURS)
+    except (TypeError, ValueError):
+        return False
+
+
+def saved(now: dt.datetime) -> Optional[dict]:
+    """The last good copy, to show while a newer one is read; None if it is over a day old or your stocks changed.
+    Its price moves are left out: an old move must never look like today's. `built` says when it was read."""
+    hit = read_json(CACHE) or {}
+    data, age = hit.get("data"), time.time() - hit.get("at", 0)
+    if not data or not 0 <= age < SAVED_MAX_S:
+        return None
+    if {t["symbol"] for t in data["tickers"]} != {t["symbol"] for t in tickers(now.date().isoformat())}:
+        return None
+    items = [i for i in data["items"] if not _too_old(i.get("time"), now)]
+    return {**data, "items": items, "moves": [], "earnings": _earnings_now(data["earnings"], now),
+            "cached": True, "saved": True}
+
+
 def page(now: dt.datetime, refresh: bool = False) -> dict:
     hit = read_json(CACHE) or {}
-    if not refresh and time.time() - hit.get("at", 0) < CACHE_TTL_S and hit.get("data"):
-        return {**hit["data"], "cached": True}
+    recent = None if refresh else fresh()
+    if recent:
+        return recent
     data = build(now, _fetch_news, _chain)
+    if hit.get("data") and not data["items"] and not data["moves"] and data["notes"]:
+        write_json(CACHE, {**hit, "tried": time.time()})   # nothing answered: keep the last good copy, with its age
+        return saved(now) or {**data, "cached": False}
     write_json(CACHE, {"at": time.time(), "data": data})
     return {**data, "cached": False}

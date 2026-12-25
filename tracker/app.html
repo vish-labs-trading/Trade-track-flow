@@ -637,20 +637,21 @@ async function loadNewsSummary(){
   try {
     const d = await fetch("/api/news").then(r => r.json());
     if (d.error) return;
-    NEWS = {soon: (d.earnings || []).filter(e => e.soon), moving: (d.moves || []).filter(m => m.moving), items: (d.items || []).filter(i => i.relevant !== false).length};
+    NEWS = {soon: (d.earnings || []).filter(e => e.soon), moving: d.saved ? null : (d.moves || []).filter(m => m.moving), items: (d.items || []).filter(i => i.relevant !== false).length};
     if (S) renderSteps();
+    if (d.refreshing) setTimeout(loadNewsSummary, 5000);   // a saved copy for now: no price moves in it
   } catch (e) { /* the News tab shows its own error */ }
 }
 const dayWord = (n) => n === 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`;
 function newsWhen(){
   if (!NEWS) return "Before you trade";
   if (NEWS.soon.length) return NEWS.soon.slice(0, 2).map(e => `${e.symbol} earnings ${dayWord(e.days)}`).join(" · ");
-  return `${NEWS.items} stories · ${NEWS.moving.length} moving 3%+`;
+  return `${NEWS.items} stories` + (NEWS.moving ? ` · ${NEWS.moving.length} moving 3%+` : "");
 }
 function newsWhy(){
   if (!NEWS) return "Earnings dates, big moves and headlines for your stocks.";
   const soon = NEWS.soon.map(e => `<b>${e.symbol}</b> ${dayWord(e.days)}`).join(", ");
-  const mv = NEWS.moving.map(m => `<b>${m.ticker}</b> ${m.pct > 0 ? "+" : ""}${Number(m.pct).toFixed(1)}%`).join(", ");
+  const mv = (NEWS.moving || []).map(m => `<b>${m.ticker}</b> ${m.pct > 0 ? "+" : ""}${Number(m.pct).toFixed(1)}%`).join(", ");
   return (soon ? `Earnings soon: ${soon}. Their options are blocked through the report (IV crush). ` : "No earnings in the next 2 weeks. ")
     + (mv ? `Moving 3%+ from yesterday: ${mv}: check why before trading them. ` : "");
 }

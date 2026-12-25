@@ -593,17 +593,83 @@ def command(args: list[str], practice_now: Optional[str]) -> tuple[list[str], di
 QUICK_SLOTS = threading.BoundedSemaphore(6)   # at most 6 helper commands at once, so a flood can't swamp the Mac
 
 
-def run_quick(args: list[str], practice_now: Optional[str]) -> str:
+def run_quick(args: list[str], practice_now: Optional[str], timeout: float = STATE_TIMEOUT_S) -> str:
     cmd, env = command(args, practice_now)
     if not QUICK_SLOTS.acquire(timeout=STATE_TIMEOUT_S):
         return ""
     try:
-        proc = subprocess.run(cmd, cwd=str(APP_ROOT), env=env, capture_output=True, text=True, timeout=STATE_TIMEOUT_S)
+        proc = subprocess.run(cmd, cwd=str(APP_ROOT), env=env, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return ""
     finally:
         QUICK_SLOTS.release()
     return proc.stdout
+
+
+NEWS_REFRESH_TIMEOUT_S = 180
+
+
+class NewsRefresh:
+    """Reads newer news in the background, one read at a time however many pages ask."""
+
+    def __init__(self) -> None:
+        self._lock, self._done = threading.Lock(), threading.Event()
+        self._done.set()
+        self._ended = float("-inf")
+
+    @property
+    def running(self) -> bool:
+        return not self._done.is_set()
+
+    @property
+    def ended_lately(self) -> bool:
+        from tracker import newsfeed
+        return time.monotonic() - self._ended < newsfeed.CACHE_TTL_S
+
+    def start(self) -> None:
+        with self._lock:
+            if self.running:
+                return
+            self._done.clear()
+        try:
+            threading.Thread(target=self._run, daemon=True, name="news-refresh").start()
+        except RuntimeError:   # no thread to spare: the next load tries again
+            self._done.set()
+            raise
+
+    def _run(self) -> None:
+        try:
+            run_quick(["news-page", "--refresh"], None, NEWS_REFRESH_TIMEOUT_S)
+        except Exception as e:  # noqa: BLE001 - the page keeps the saved copy and says so
+            log.warning("news refresh: %r", e)
+        finally:
+            self._ended = time.monotonic()
+            self._done.set()
+
+    def wait(self, timeout: float) -> None:
+        self._done.wait(timeout)
+
+
+NEWS_REFRESH = NewsRefresh()
+
+
+def news_page(refresh: bool = False) -> dict:
+    """The News page. A copy read in the last few minutes is shown as is. An older one is shown at once, with its
+    age and without its prices, while a newer one is read. With nothing usable saved, the page waits for the read."""
+    from tracker import newsfeed
+    now = clock.now_ny()
+    recent = newsfeed.fresh()
+    if recent:
+        if refresh:
+            NEWS_REFRESH.start()
+        return {**recent, "refreshing": NEWS_REFRESH.running}
+    old = newsfeed.saved(now)
+    if refresh or not old or not (newsfeed.tried_lately() or NEWS_REFRESH.ended_lately):
+        NEWS_REFRESH.start()
+    if old:
+        return {**old, "refreshing": NEWS_REFRESH.running}
+    NEWS_REFRESH.wait(STATE_TIMEOUT_S)
+    return newsfeed.fresh() or {"error": "news unavailable"}
 
 
 class Job:
@@ -770,8 +836,7 @@ class Handler(BaseHTTPRequestHandler):
                 out = run_quick(["ticket", "--json"], self._practice_now(q.get("now")))
                 return self._json(200, json.loads(out) if out.strip() else {"error": "trade card unavailable"})
             if url.path == "/api/news":
-                out = run_quick(["news-page"] + (["--refresh"] if q.get("refresh") == "1" else []), None)
-                return self._json(200, json.loads(out) if out.strip() else {"error": "news unavailable"})
+                return self._json(200, news_page(q.get("refresh") == "1"))
             if url.path == "/api/live":
                 return self._json(200, LIVE.snapshot() if LIVE else {"error": "live alerts are off", "agents": [], "alerts": [],
                                                                      "yahoo": netguard.status()})
@@ -1004,7 +1069,7 @@ EARNINGS_REFRESH_S = 6 * 3600
 def earnings_rows(newsfeed) -> list[dict]:
     """The News page's earnings list, refreshed here when it is over 6 hours old (no need to open News)."""
     hit = read_json(newsfeed.CACHE) or {}
-    if time.time() - float(hit.get("at") or 0) > EARNINGS_REFRESH_S:
+    if time.time() - float(hit.get("at") or 0) > EARNINGS_REFRESH_S and not newsfeed.tried_lately():
         try:
             return newsfeed.page(clock.now_ny(), refresh=True).get("earnings") or []
         except Exception as e:  # noqa: BLE001 - no fresh list: use what was saved

@@ -57,6 +57,14 @@
 - A note that starts like a spreadsheet formula (= + - @, a tab or a line return) gets a leading ' so a
   spreadsheet shows it as text instead of running it; plain numbers like -12.5 stay numbers.
 
+### News opens at once
+- News shows the last saved copy straight away and reads a newer one in the background, one read at a time. A saved
+  copy says so, with its day, time and age ("Saved copy from Thu 9:10 AM NY, 12 min ago"), and leaves out its price
+  moves until current ones are in. Earnings dates are counted from today. A copy over a day old, or made for other
+  stocks, isn't shown.
+- When the feeds don't answer, the last good copy stays, with its age, instead of being replaced by an empty page. It
+  tries again after 5 minutes, or when you press Refresh. Slow feeds get up to 3 minutes instead of 1.
+
 ### A short review after each trade
 - When you sell the last contracts of a Desk trade, the "I sold some" box offers a short, optional review:
   Followed my plan? (Yes / Partly / No), What went right?, What would I change? It shows only once the contracts
