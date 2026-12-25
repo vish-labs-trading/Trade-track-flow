@@ -1,0 +1,5 @@
+#!/bin/sh
+# One short command for the home server:  tracker start | stop | status | open
+# Link it once:  ln -s "$PWD/bin/tracker" ~/.local/bin/tracker
+DIR="$(cd "$(dirname "$(readlink "$0" || echo "$0")")/.." && pwd)"
+exec python3 "$DIR/track.py" remote "${@:-status}"

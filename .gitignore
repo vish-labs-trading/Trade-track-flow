@@ -11,3 +11,6 @@ __pycache__/
 .env*
 *.key
 *.pem
+# home-server settings (addresses, user name) and the server's extra packages folder
+/remote.json
+/.deps/

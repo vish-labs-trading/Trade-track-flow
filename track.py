@@ -1357,6 +1357,11 @@ def live_watcher():
     return livestream.Watcher(lambda: (load_config(), load_tracker_cfg()), locked)
 
 
+def cmd_remote(a: argparse.Namespace) -> int:
+    from tracker import remote
+    return remote.main([a.action] + (["--force"] if a.force else []))
+
+
 def cmd_app(a: argparse.Namespace) -> int:
     from tracker import server
     watcher = live_watcher()
@@ -1762,6 +1767,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-open", action="store_true")
     ap.set_defaults(fn=cmd_app)
+    rm = sub.add_parser("remote", help="run the app on your home server only when you want it (see tracker/remote.py)")
+    rm.add_argument("action", nargs="?", default="status", choices=["start", "stop", "status", "open", "move"])
+    rm.add_argument("--force", action="store_true", help="move: overwrite data already on the server")
+    rm.set_defaults(fn=cmd_remote)
     pmk = sub.add_parser("premarket", help="pre-market gap, high and low for your board stocks")
     pmk.add_argument("symbols", nargs="*", type=str.upper)
     pmk.add_argument("--notify", action="store_true", help="also send it as a Mac notification")

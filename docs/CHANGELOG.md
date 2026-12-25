@@ -12,6 +12,15 @@
 - `trader/plays.json` is saved on one line: about a third of the size, and quicker to write every minute. Older
   files still load.
 
+### Run it on a home server, only when you want
+- `track.py remote start | stop | status | open | move` (or the short `bin/tracker start`, once linked into your
+  PATH). Start updates the server to the published main, starts the app there and opens a private SSH tunnel on
+  the same port, so the page address and its safety checks don't change; stop shuts it down and copies the
+  server's data back to this Mac as a backup. Move is the one-time copy of `trader/` to the server, checked file
+  by file; until it has run, stop never copies anything back.
+- Settings go in `remote.json` (git-ignored): the server's addresses, tried in order, the folder and the port.
+- Works on Linux servers: banners and the voice need a Mac, so on a server they quietly do nothing for now.
+
 ### Lean stops at the real close
 - On a 1:00 PM early close, the lean (and Lean v2 and the scorecard) no longer counts the 1:00–1:05 PM bar as
   part of the session; before, it only cut bars at 4:00 PM. Saved scorecard days on half days are rebuilt once
