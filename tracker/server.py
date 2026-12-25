@@ -615,16 +615,17 @@ class NewsRefresh:
     def __init__(self) -> None:
         self._lock, self._done = threading.Lock(), threading.Event()
         self._done.set()
-        self._ended = float("-inf")
+        self._failed = float("-inf")
 
     @property
     def running(self) -> bool:
         return not self._done.is_set()
 
     @property
-    def ended_lately(self) -> bool:
+    def failed_lately(self) -> bool:
+        """The last read brought nothing new, in the last few minutes: don't ask again yet."""
         from tracker import newsfeed
-        return time.monotonic() - self._ended < newsfeed.CACHE_TTL_S
+        return newsfeed.tried_lately() or time.monotonic() - self._failed < newsfeed.CACHE_TTL_S
 
     def start(self) -> None:
         with self._lock:
@@ -638,12 +639,13 @@ class NewsRefresh:
             raise
 
     def _run(self) -> None:
+        from tracker import newsfeed
         try:
             run_quick(["news-page", "--refresh"], None, NEWS_REFRESH_TIMEOUT_S)
         except Exception as e:  # noqa: BLE001 - the page keeps the saved copy and says so
             log.warning("news refresh: %r", e)
         finally:
-            self._ended = time.monotonic()
+            self._failed = float("-inf") if newsfeed.fresh() else time.monotonic()
             self._done.set()
 
     def wait(self, timeout: float) -> None:
@@ -664,7 +666,7 @@ def news_page(refresh: bool = False) -> dict:
             NEWS_REFRESH.start()
         return {**recent, "refreshing": NEWS_REFRESH.running}
     old = newsfeed.saved(now)
-    if refresh or not old or not (newsfeed.tried_lately() or NEWS_REFRESH.ended_lately):
+    if refresh or not old or not NEWS_REFRESH.failed_lately:
         NEWS_REFRESH.start()
     if old:
         return {**old, "refreshing": NEWS_REFRESH.running}
@@ -1067,14 +1069,15 @@ EARNINGS_REFRESH_S = 6 * 3600
 
 
 def earnings_rows(newsfeed) -> list[dict]:
-    """The News page's earnings list, refreshed here when it is over 6 hours old (no need to open News)."""
+    """The News page's earnings list, counted from today. When it is over 6 hours old a newer one is read in the
+    background (no need to open News); only with nothing saved does this wait for it."""
     hit = read_json(newsfeed.CACHE) or {}
-    if time.time() - float(hit.get("at") or 0) > EARNINGS_REFRESH_S and not newsfeed.tried_lately():
-        try:
-            return newsfeed.page(clock.now_ny(), refresh=True).get("earnings") or []
-        except Exception as e:  # noqa: BLE001 - no fresh list: use what was saved
-            log.info("desk alerts: earnings refresh: %r", e)
-    return (hit.get("data") or {}).get("earnings") or []
+    if time.time() - float(hit.get("at") or 0) > EARNINGS_REFRESH_S and not NEWS_REFRESH.failed_lately:
+        NEWS_REFRESH.start()
+        if not hit.get("data"):
+            NEWS_REFRESH.wait(STATE_TIMEOUT_S)
+            hit = read_json(newsfeed.CACHE) or {}
+    return newsfeed.earnings_now((hit.get("data") or {}).get("earnings") or [], clock.now_ny())
 
 
 DESK_ALERTS_RUN: dict = {}

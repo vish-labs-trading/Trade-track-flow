@@ -154,7 +154,7 @@ def tried_lately() -> bool:
     return time.time() - ((read_json(CACHE) or {}).get("tried") or 0) < CACHE_TTL_S
 
 
-def _earnings_now(rows: list[dict], now: dt.datetime) -> list[dict]:
+def earnings_now(rows: list[dict], now: dt.datetime) -> list[dict]:
     """Saved earnings dates counted from today: a day may have passed since they were read."""
     out = []
     for e in rows:
@@ -182,7 +182,7 @@ def saved(now: dt.datetime) -> Optional[dict]:
     if {t["symbol"] for t in data["tickers"]} != {t["symbol"] for t in tickers(now.date().isoformat())}:
         return None
     items = [i for i in data["items"] if not _too_old(i.get("time"), now)]
-    return {**data, "items": items, "moves": [], "earnings": _earnings_now(data["earnings"], now),
+    return {**data, "items": items, "moves": [], "earnings": earnings_now(data["earnings"], now),
             "cached": True, "saved": True}
 
 

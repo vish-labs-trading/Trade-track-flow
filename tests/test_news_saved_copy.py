@@ -128,9 +128,19 @@ class SavedCopyTests(unittest.TestCase):
 
     def test_the_calendar_does_not_retry_failed_news_every_minute(self):
         self.save(7 * HOUR, tried=time.time() - 30)
-        with mock.patch.object(newsfeed, "page") as page:
-            self.assertEqual(len(server.earnings_rows(newsfeed)), 2)
-        page.assert_not_called()
+        self.assertEqual([e["days"] for e in server.earnings_rows(newsfeed)], [1])   # the past report is dropped
+        self.assertEqual(self.runs, [])
+
+    def test_the_calendar_shares_the_one_read_and_does_not_wait_for_it(self):
+        self.save(7 * HOUR)
+        server.news_page()
+        self.assertEqual(len(server.earnings_rows(newsfeed)), 1)   # answers while the read is still going
+        self.assertEqual(len(self.runs), 1)
+
+    def test_with_nothing_saved_the_calendar_waits_for_the_first_read(self):
+        self.result = copy(NOW)
+        self.gate.set()
+        self.assertEqual(len(server.earnings_rows(newsfeed)), 1)
 
 
 if __name__ == "__main__":
